@@ -33,6 +33,10 @@ function harness({ authorized = true } = {}) {
     transports: [],
     indicators: [],
     writes: 0,
+    quote: { status: "SUBMITTED", pdfUrl: "documents/current.pdf", updatedAt: new Date(0) },
+    revision: { status: "SUBMITTED", pdfUrl: "documents/revision.pdf", updatedAt: new Date(0) },
+    invoice: { quoteVersion: 1, requiresAdjustment: false, quote: { currentVersion: 1 } },
+    reservation: { quote: { currentVersion: 1, signedAt: new Date(0) } },
   };
   function matches(row, where) {
     return Object.entries(where).every(([key, value]) => {
@@ -132,13 +136,17 @@ function harness({ authorized = true } = {}) {
         return { count: 1 };
       },
     },
+    quote: { async findUnique() { return state.quote; } },
+    quoteRevision: { async findUnique() { return state.revision; } },
     invoice: {
+      async findUnique() { return state.invoice; },
       async updateMany(args) {
         state.indicators.push({ model: "invoice", ...args });
         return { count: 1 };
       },
     },
     reservation: {
+      async findUnique() { return state.reservation; },
       async updateMany(args) {
         state.indicators.push({ model: "reservation", ...args });
         return { count: 1 };
@@ -263,6 +271,33 @@ test("logs accepted client delivery and uses current sender/BCC without exposing
   assert.equal(h.state.transports[0].auth.user, "ne-pas-repondre@example.test");
   assert.equal(h.state.sendCalls[0].bcc, "gerante@example.test");
   assert(!JSON.stringify(row).includes("test-secret-password"));
+});
+
+test("an obsolete quote or revision cannot be resent with its old PDF and link", async () => {
+  for (const kind of ["QUOTE", "QUOTE_REVISION"]) {
+    const h = harness();
+    h.state.quote.status = "ACCEPTED";
+    h.state.revision.status = "ACCEPTED";
+    await assert.rejects(h.mailer.sendMail({ ...message, kind }), (error) => error.code === "MAIL_OUTDATED");
+    assert.equal(h.state.sendCalls.length, 0);
+    assert.match([...h.records.values()][0].error, /ancienne version/);
+  }
+});
+
+test("a corrected revision invalidates a previously queued email even before signature", async () => {
+  const h = harness();
+  h.state.revision.updatedAt = new Date(Date.now() + 60000);
+  await assert.rejects(h.mailer.sendMail({ ...message, kind: "QUOTE_REVISION" }), (error) => error.code === "MAIL_OUTDATED");
+  assert.equal(h.state.sendCalls.length, 0);
+});
+
+test("invoices requiring adjustment and old reservation confirmations cannot be resent", async () => {
+  const h = harness();
+  h.state.invoice.requiresAdjustment = true;
+  await assert.rejects(h.mailer.sendMail({ ...message, kind: "INVOICE" }), (error) => error.code === "MAIL_OUTDATED");
+  h.state.reservation.quote = { currentVersion: 2, signedAt: new Date(Date.now() + 60000) };
+  await assert.rejects(h.mailer.sendMail({ ...message, kind: "RESERVATION_CONFIRMATION" }), (error) => error.code === "MAIL_OUTDATED");
+  assert.equal(h.state.sendCalls.length, 0);
 });
 test("BCC remains in the SMTP envelope and absent from the MIME message", async () => {
   // Use the SMTP message composer; StreamTransport deliberately retains BCC for debugging.
@@ -473,6 +508,8 @@ test("successful invoice retry updates only draft/sent invoices, preserving paid
   assert.deepEqual(plain(h.state.indicators[0].where), {
     id: "invoice-1",
     status: { in: ["DRAFT", "SENT"] },
+    requiresAdjustment: false,
+    quoteVersion: 1,
   });
 });
 test("legacy demands can send an acknowledgement manually without creating a new demand", async () => {

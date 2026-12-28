@@ -2,6 +2,7 @@
 import { createManualDemand } from "@/app/actions/demandes";
 import { prisma } from "@/lib/prisma";
 import { QuoteStatus, ReservationStatus } from "@/generated/prisma";
+import Link from "next/link";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -28,7 +29,7 @@ const reservationStatusLabel = (status: ReservationStatus) => {
 export default async function ReservationsPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ saved?: string }>;
+  searchParams?: Promise<{ saved?: string; error?: string }>;
 }) {
   const resolvedParams = searchParams ? await searchParams : undefined;
   const [reservations, signedQuotes] = await Promise.all([
@@ -36,12 +37,14 @@ export default async function ReservationsPage({
       orderBy: { createdAt: "desc" },
       include: {
         client: true,
+        quote: true,
         items: { include: { item: true } },
       },
       take: 50,
     }),
     prisma.quote.findMany({
       where: { status: QuoteStatus.ACCEPTED },
+      orderBy: { signedAt: "desc" },
       select: {
         id: true,
         clientId: true,
@@ -49,6 +52,7 @@ export default async function ReservationsPage({
         endDate: true,
         pdfUrl: true,
         signedAt: true,
+        currentVersion: true,
         client: { select: { email: true, name: true } },
       },
     }),
@@ -79,6 +83,8 @@ export default async function ReservationsPage({
           {reservations.length} réservation{reservations.length > 1 ? "s" : ""}
         </p>
       </header>
+      {resolvedParams?.saved === "1" && <p role="status" className="rounded-2xl bg-emerald-50 p-4 text-sm text-emerald-900">Réservation enregistrée.</p>}
+      {resolvedParams?.error && <p role="alert" className="rounded-2xl bg-amber-50 p-4 text-sm text-amber-900">{resolvedParams.error === "email" ? "Renseignez l’adresse e-mail du client avant d’envoyer la confirmation." : "Le devis signé correspondant n’a pas pu être identifié. Vérifiez le devis et sa réservation avant l’envoi."}</p>}
 
       <div className="grid gap-6 lg:grid-cols-[1fr_1fr]">
         <div className="rounded-3xl border border-black/5 bg-[color:var(--surface-2)] p-6">
@@ -175,11 +181,11 @@ export default async function ReservationsPage({
                         const key = `${reservation.clientId}|${dateKey(
                           reservation.startDate
                         )}|${dateKey(reservation.endDate)}`;
-                        const signedQuote = signedByKey.get(key);
+                        const signedQuote = reservation.quote || signedByKey.get(key);
                         if (signedQuote?.signedAt) {
                           return (
                             <span className="rounded-full bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-700">
-                              Signé
+                              Signé · version {signedQuote.currentVersion}
                             </span>
                           );
                         }
@@ -188,11 +194,12 @@ export default async function ReservationsPage({
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
+                    {reservation.quoteId && <Link className="rounded-full border border-black/15 px-4 py-2 text-xs font-semibold" href={`/admin/devis/${reservation.quoteId}`}>Devis et révisions</Link>}
                     {(() => {
                       const key = `${reservation.clientId}|${dateKey(
                         reservation.startDate
                       )}|${dateKey(reservation.endDate)}`;
-                      const signedQuote = signedByKey.get(key);
+                      const signedQuote = reservation.quote || signedByKey.get(key);
                       if (signedQuote?.pdfUrl) {
                         return (
                           <>
@@ -204,7 +211,7 @@ export default async function ReservationsPage({
                             >
                               Ouvrir le devis signé
                             </a>
-                            {signedQuote.client?.email && (
+                            {reservation.client.email && (
                               <form action={markConfirmationSent}>
                                 <input type="hidden" name="id" value={reservation.id} />
                                 <button

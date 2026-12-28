@@ -3,19 +3,25 @@ import { QuoteStatus } from "@/generated/prisma";
 import QuoteSignatureForm from "@/components/QuoteSignatureForm";
 import ConditionsContent from "@/components/ConditionsContent";
 import { CG_VERSION } from "@/lib/conditions";
+import { readRevisionData } from "@/lib/quote-revision-data";
 
 export default async function AcceptQuotePage({
   params,
   searchParams,
 }: {
   params: Promise<{ token: string }>;
-  searchParams?: Promise<{ error?: string }>;
+  searchParams?: Promise<{ error?: string; message?: string }>;
 }) {
   const resolvedParams = await params;
   const resolvedSearch = searchParams ? await searchParams : undefined;
   const token = resolvedParams.token;
 
-  const quote = await prisma.quote.findUnique({
+  const revision = await prisma.quoteRevision.findUnique({ where: { token }, include: { quote: { select: { currentVersion: true } } } });
+  const snapshot = revision ? readRevisionData(revision.data) : null;
+  const quote = revision && snapshot ? {
+    token: revision.token, status: revision.status, pdfUrl: revision.pdfUrl,
+    client: { name: snapshot.client.name }, startDate: new Date(snapshot.startDate), endDate: new Date(snapshot.endDate), totalAmountCents: snapshot.totalAmountCents,
+  } : await prisma.quote.findUnique({
     where: { token },
     include: { client: true },
   });
@@ -25,7 +31,7 @@ export default async function AcceptQuotePage({
       <div className="mx-auto max-w-3xl px-6 py-16">
         <h1 className="text-3xl font-semibold">Lien invalide</h1>
         <p className="mt-4 text-sm text-[color:var(--muted)]">
-          Ce lien n'existe pas ou a expiré.
+          Ce lien n&apos;existe pas ou a expiré.
         </p>
       </div>
     );
@@ -36,8 +42,9 @@ export default async function AcceptQuotePage({
       <div className="mx-auto max-w-3xl px-6 py-16">
         <h1 className="text-3xl font-semibold">Merci !</h1>
         <p className="mt-4 text-sm text-[color:var(--muted)]">
-          Votre devis est déjà confirmé.
+          {revision ? `Cette version ${revision.version} est signée.${revision.version < revision.quote.currentVersion ? " Elle est archivée : une version plus récente a été signée." : " Elle est la version en vigueur de votre réservation."}` : "Votre devis est déjà confirmé."}
         </p>
+        {quote.pdfUrl && <a className="mt-5 inline-block rounded-full border border-black/15 px-5 py-3 text-sm" href={quote.pdfUrl.startsWith("/pdfs/") ? quote.pdfUrl : `/api/pdfs?key=${encodeURIComponent(quote.pdfUrl)}`} target="_blank" rel="noreferrer">Consulter ce devis signé</a>}
       </div>
     );
   }
@@ -47,11 +54,13 @@ export default async function AcceptQuotePage({
       <div className="mx-auto max-w-3xl px-6 py-16">
         <h1 className="text-3xl font-semibold">Devis refusé</h1>
         <p className="mt-4 text-sm text-[color:var(--muted)]">
-          Ce devis a été refusé.
+          Ce devis a été refusé ou cette révision a été abandonnée. La dernière version signée reste applicable.
         </p>
       </div>
     );
   }
+
+  if (quote.status !== "SUBMITTED" || !quote.pdfUrl) return <div className="mx-auto max-w-3xl px-6 py-16"><h1 className="text-3xl font-semibold">Devis en préparation</h1><p className="mt-4 text-sm">Cette version n’est pas encore disponible pour signature. Contactez Alternative Location.</p></div>;
 
   return (
     <div className="mx-auto max-w-3xl px-6 py-16">
@@ -60,11 +69,14 @@ export default async function AcceptQuotePage({
           Confirmation
         </p>
         <h1 className="mt-2 text-3xl font-semibold">Valider votre devis</h1>
+        {revision && <p className="mt-3 font-semibold">{revision.number} · version {revision.version}</p>}
+        <p className="mt-3 text-xl font-semibold">{(quote.totalAmountCents / 100).toLocaleString("fr-FR", { style: "currency", currency: "EUR" })}</p>
+        {revision && revision.version > 1 && <p className="mt-3 rounded-2xl bg-amber-50 p-4 text-sm text-amber-900">Cette révision remplacera votre version signée actuelle après votre signature. Vos paiements déjà enregistrés sont conservés. Une régularisation pourra être nécessaire.</p>}
         <p className="mt-2 text-sm text-[color:var(--muted)]">
           Bonjour {quote.client.name}, merci de confirmer votre devis.
         </p>
         <p className="mt-2 text-sm text-[color:var(--muted)]">
-          En signant, vous vous engagez à verser l&apos;acompte de 30% sous 7 jours.
+          {revision && revision.version > 1 ? "Les sommes déjà versées sont conservées. Nous vous contacterons pour toute régularisation." : "En signant, vous vous engagez à verser l’acompte de 30 % sous 7 jours."}
         </p>
         <p className="mt-4 text-sm text-[color:var(--muted)]">
           Période : {quote.startDate.toLocaleDateString("fr-FR")} → {quote.endDate.toLocaleDateString("fr-FR")}
@@ -112,10 +124,11 @@ export default async function AcceptQuotePage({
         </div>
         {resolvedSearch?.error === "1" && (
           <p className="mt-4 text-xs text-rose-600">
-            Merci d'ajouter votre signature et d'accepter les conditions.
+            Merci d&apos;ajouter votre signature et d&apos;accepter les conditions.
           </p>
         )}
-        <QuoteSignatureForm token={quote.token} />
+        {resolvedSearch?.error === "2" && <p role="alert" className="mt-4 text-sm text-rose-700">{resolvedSearch.message?.slice(0, 500) || "La signature n’a pas pu être enregistrée. Réessayez ou contactez Alternative Location."}</p>}
+        <QuoteSignatureForm token={quote.token} isRevision={!!revision && revision.version > 1} />
       </div>
     </div>
   );

@@ -49,7 +49,7 @@ export default async function AdminLayout({
     prisma.reservation.count({
       where: { status: ReservationStatus.CONFIRMED },
     }),
-    prisma.invoice.count({ where: { status: InvoiceStatus.DRAFT } }),
+    prisma.invoice.count({ where: { OR: [{ status: InvoiceStatus.DRAFT }, { requiresAdjustment: true }] } }),
     prisma.emailMessage.count({ where: { status: "FAILED" } }),
   ]);
 
@@ -67,6 +67,7 @@ export default async function AdminLayout({
       href: "/admin/reservations",
       badge: newReservations,
     },
+    { label: "Devis signés", href: "/admin/devis" },
     { label: "Stock", href: "/admin/stock" },
     { label: "Clients", href: "/admin/clients" },
     { label: "E-mails", href: "/admin/emails", badge: failedEmails },

@@ -1,5 +1,6 @@
 ﻿"use server";
 
+import { requireAdmin } from "@/lib/adminAuth";
 import { prisma } from "@/lib/prisma";
 import { ContactStatus, QuoteStatus } from "@/generated/prisma";
 import { redirect } from "next/navigation";
@@ -21,6 +22,7 @@ function escapeHtml(value: string) {
 }
 
 export async function createQuoteLink(formData: FormData) {
+  await requireAdmin();
   const id = String(formData.get("id") || "").trim();
   if (!id) {
     redirect("/admin/demandes");
@@ -45,6 +47,7 @@ export async function createQuoteLink(formData: FormData) {
     where: { contactRequestId: request.id },
   });
 
+  if (existing?.status === "ACCEPTED") redirect(`/admin/devis/${existing.id}`);
   if (!existing) {
     const requestedSelection = parseRequestedSelection(request.selectedItemsJson);
     const requestedItemIds = requestedSelection.map((item) => item.itemId);
@@ -107,6 +110,9 @@ export async function createQuoteLink(formData: FormData) {
 }
 
 export async function refuseContact(formData: FormData) {
+  await requireAdmin();
+  const signed = await prisma.quote.findUnique({ where: { contactRequestId: String(formData.get("id") || "") } });
+  if (signed?.status === "ACCEPTED") redirect(`/admin/devis/${signed.id}`);
   const id = String(formData.get("id") || "").trim();
   if (!id) {
     redirect("/admin/demandes");
@@ -120,8 +126,8 @@ export async function refuseContact(formData: FormData) {
     redirect("/admin/demandes");
   }
 
-  await prisma.contactRequest.update({
-    where: { id },
+  await prisma.contactRequest.updateMany({
+    where: { id, OR: [{ quote: null }, { quote: { status: { not: "ACCEPTED" } } }] },
     data: { status: ContactStatus.REFUSED },
   });
 
@@ -165,14 +171,15 @@ export async function refuseContact(formData: FormData) {
 }
 
 export async function markContacted(formData: FormData) {
+  await requireAdmin();
   const id = String(formData.get("id") || "").trim();
   const contactNotes = String(formData.get("contactNotes") || "").trim();
   if (!id) {
     redirect("/admin/demandes");
   }
 
-  await prisma.contactRequest.update({
-    where: { id },
+  await prisma.contactRequest.updateMany({
+    where: { id, OR: [{ quote: null }, { quote: { status: { not: "ACCEPTED" } } }] },
     data: {
       status: ContactStatus.CONTACTED,
       contactNotes: contactNotes || null,
@@ -183,6 +190,7 @@ export async function markContacted(formData: FormData) {
 }
 
 export async function createManualDemand(formData: FormData) {
+  await requireAdmin();
   const name = String(formData.get("name") || "").trim();
   const email = String(formData.get("email") || "").trim();
   const phone = String(formData.get("phone") || "").trim();
@@ -260,6 +268,7 @@ export async function createManualDemand(formData: FormData) {
 }
 
 export async function markQuoteSent(formData: FormData) {
+  await requireAdmin();
   const id = String(formData.get("id") || "").trim();
   const customMessage = String(formData.get("customMessage") || "").trim();
   if (!id) {
@@ -278,6 +287,8 @@ export async function markQuoteSent(formData: FormData) {
     redirect("/admin/demandes?error=mail");
   }
 
+  if (request.quote.status === "ACCEPTED") redirect(`/admin/devis/${request.quote.id}`);
+  if (request.quote.status !== "SUBMITTED" || !request.quote.pdfUrl) redirect("/admin/demandes?error=pdf");
   const headerList = await headers();
   const host = headerList.get("host") || "localhost:3001";
   const proto = headerList.get("x-forwarded-proto") || "http";
@@ -347,8 +358,8 @@ export async function markQuoteSent(formData: FormData) {
     redirect("/admin/demandes?error=smtp");
   }
 
-  await prisma.contactRequest.update({
-    where: { id },
+  await prisma.contactRequest.updateMany({
+    where: { id, OR: [{ quote: null }, { quote: { status: { not: "ACCEPTED" } } }] },
     data: { status: ContactStatus.PENDING },
   });
 
@@ -356,13 +367,16 @@ export async function markQuoteSent(formData: FormData) {
 }
 
 export async function reopenQuote(formData: FormData) {
+  await requireAdmin();
   const id = String(formData.get("id") || "").trim();
   if (!id) {
     redirect("/admin/demandes");
   }
 
-  await prisma.contactRequest.update({
-    where: { id },
+  const signed = await prisma.quote.findUnique({ where: { contactRequestId: id } });
+  if (signed?.status === "ACCEPTED") redirect(`/admin/devis/${signed.id}`);
+  await prisma.contactRequest.updateMany({
+    where: { id, OR: [{ quote: null }, { quote: { status: { not: "ACCEPTED" } } }] },
     data: { status: ContactStatus.QUOTE_RECEIVED },
   });
 

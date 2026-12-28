@@ -1,5 +1,6 @@
 ﻿"use server";
 
+import { requireAdmin } from "@/lib/adminAuth";
 import { prisma } from "@/lib/prisma";
 import { ReservationStatus } from "@/generated/prisma";
 import { redirect } from "next/navigation";
@@ -16,6 +17,7 @@ function toDate(value: string) {
 }
 
 export async function addReservation(formData: FormData) {
+  await requireAdmin();
   const clientId = String(formData.get("clientId") || "").trim();
   const clientName = String(formData.get("clientName") || "").trim();
   const clientEmail = String(formData.get("clientEmail") || "").trim();
@@ -70,6 +72,7 @@ export async function addReservation(formData: FormData) {
 }
 
 export async function deleteReservation(formData: FormData) {
+  await requireAdmin();
   const id = String(formData.get("id") || "").trim();
   if (!id) {
     redirect("/admin/reservations");
@@ -81,6 +84,7 @@ export async function deleteReservation(formData: FormData) {
 }
 
 export async function markConfirmationSent(formData: FormData) {
+  await requireAdmin();
   const id = String(formData.get("id") || "").trim();
   if (!id) {
     redirect("/admin/reservations");
@@ -95,15 +99,14 @@ export async function markConfirmationSent(formData: FormData) {
     redirect("/admin/reservations?error=email");
   }
 
-  const signedQuote = await prisma.quote.findFirst({
+  const candidates = await prisma.quote.findMany({
     where: {
-      clientId: reservation.clientId,
       status: QuoteStatus.ACCEPTED,
-      startDate: reservation.startDate,
-      endDate: reservation.endDate,
+      ...(reservation.quoteId ? { id: reservation.quoteId } : { clientId: reservation.clientId, startDate: reservation.startDate, endDate: reservation.endDate }),
     },
   });
 
+  const signedQuote = candidates.length === 1 ? candidates[0] : null;
   if (!signedQuote?.pdfUrl) {
     redirect("/admin/reservations?error=pdf");
   }
@@ -171,8 +174,8 @@ export async function markConfirmationSent(formData: FormData) {
     attachments,
   });
 
-  await prisma.reservation.update({
-    where: { id },
+  await prisma.reservation.updateMany({
+    where: { id, ...(reservation.quoteId ? { quote: { pdfUrl: signedQuote.pdfUrl } } : {}) },
     data: { confirmationSentAt: new Date() },
   });
 

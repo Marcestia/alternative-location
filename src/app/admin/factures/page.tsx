@@ -8,6 +8,8 @@ import {
 } from "@/app/actions/invoices";
 import { prisma } from "@/lib/prisma";
 import { InvoiceStatus, QuoteStatus } from "@/generated/prisma";
+import Link from "next/link";
+import { isFrozenInvoice } from "@/lib/quote-revision-data";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -30,12 +32,12 @@ const statusLabel = (status: InvoiceStatus) => {
 export default async function FacturesPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ saved?: string; advance?: string }>;
+  searchParams?: Promise<{ saved?: string; advance?: string; error?: string }>;
 }) {
   const resolvedParams = searchParams ? await searchParams : undefined;
   const [invoices, signedQuotes] = await Promise.all([
     prisma.invoice.findMany({
-      orderBy: { createdAt: "desc" },
+      orderBy: [{ requiresAdjustment: "desc" }, { createdAt: "desc" }],
       include: { client: true },
       take: 50,
     }),
@@ -73,9 +75,10 @@ export default async function FacturesPage({
       )}
       {resolvedParams?.advance === "1" && (
         <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm text-emerald-800">
-          Acompte enregistre et facture mise a jour.
+          Acompte enregistré. Les montants de la facture sont conservés.
         </div>
       )}
+      {resolvedParams?.error === "adjustment" && <p role="alert" className="rounded-2xl bg-amber-50 p-4 text-sm text-amber-900">Cette facture et ses paiements sont conservés. Une facture déjà émise ou à régulariser ne peut pas être remplacée automatiquement.</p>}
 
       <div className="grid gap-6 lg:grid-cols-[1fr_1fr]">
         <div className="rounded-3xl border border-black/5 bg-white/80 p-6">
@@ -151,6 +154,7 @@ export default async function FacturesPage({
                     <p className="text-sm font-semibold">
                       {invoice.number} - {invoice.client.name}
                     </p>
+                    {invoice.requiresAdjustment && <div role="alert" className="my-3 max-w-lg rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"><strong>Régularisation manuelle nécessaire</strong><p className="mt-1">Un devis plus récent a été signé. Cette facture (version {invoice.quoteVersion}) et tous les paiements sont conservés. Vérifiez le complément ou l’avoir à établir.</p>{invoice.quoteId && <Link className="mt-2 inline-block underline" href={`/admin/devis/${invoice.quoteId}`}>Consulter le dernier devis signé</Link>}</div>}
                     <p className="text-xs text-[color:var(--muted)]">
                       {invoice.issueDate.toLocaleDateString("fr-FR")} -{" "}
                       {(invoice.totalAmountCents / 100).toFixed(2)} EUR -{" "}
@@ -179,7 +183,7 @@ export default async function FacturesPage({
                     )}
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <form action={regenerateInvoicePdf}>
+                    {!isFrozenInvoice(invoice) && !invoice.requiresAdjustment && <form action={regenerateInvoicePdf}>
                       <input type="hidden" name="id" value={invoice.id} />
                       <button
                         className="rounded-full border border-black/10 px-4 py-2 text-xs font-semibold text-[color:var(--muted)] hover:border-black/20"
@@ -187,7 +191,7 @@ export default async function FacturesPage({
                       >
                         Regenerer PDF
                       </button>
-                    </form>
+                    </form>}
                     {!invoice.advanceReceivedAt &&
                       invoice.advanceAmountCents > 0 &&
                       invoice.status !== InvoiceStatus.PAID && (
@@ -206,7 +210,7 @@ export default async function FacturesPage({
                         Acompte recu
                       </span>
                     )}
-                    {invoice.pdfUrl && invoice.status === InvoiceStatus.DRAFT && (
+                    {invoice.pdfUrl && !invoice.requiresAdjustment && invoice.status === InvoiceStatus.DRAFT && (
                       <form action={markInvoiceSentAndEmail}>
                         <input type="hidden" name="id" value={invoice.id} />
                         <button
@@ -233,7 +237,7 @@ export default async function FacturesPage({
                         </button>
                       </form>
                     )}
-                    <form action={deleteInvoice}>
+                    {!isFrozenInvoice(invoice) && <form action={deleteInvoice}>
                       <input type="hidden" name="id" value={invoice.id} />
                       <button
                         className="rounded-full border border-black/10 px-4 py-2 text-xs font-semibold text-[color:var(--muted)] hover:border-black/20"
@@ -241,7 +245,7 @@ export default async function FacturesPage({
                       >
                         Supprimer
                       </button>
-                    </form>
+                    </form>}
                   </div>
                 </div>
               );

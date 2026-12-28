@@ -127,6 +127,17 @@ test("quote + reservation + invoice count as one order with the invoice amount",
   assert.equal(stats.estimatedCount, 0);
 });
 
+test("a revised signed contract drives order totals while an issued invoice retains historical payments", () => {
+  const data = snapshot({ reservations: [reservation()], quotes: [quote({ totalAmountCents: 20000 })], invoices: [invoice({ requiresAdjustment: true, taxRateBps: 2000, advanceReceivedAt: date("2026-02-01") })] });
+  const orders = buildOrders(data);
+  assert.equal(orders.length, 1);
+  assert.equal(orders[0].amountCents, 24000);
+  assert.equal(clientStatistics("c1", orders, data.invoices).totalCents, 24000);
+  const payments = buildPayments(data.invoices);
+  assert.equal(payments.length, 1);
+  assert.equal(payments[0].amountCents, 4500);
+});
+
 test("historical accepted quotes without reservations stay included; drafts and rejected quotes do not", () => {
   const data = snapshot({
     quotes: [

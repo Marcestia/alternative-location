@@ -6,6 +6,7 @@ export const emailKinds: Record<string, string> = {
   ACKNOWLEDGEMENT: "Accusé de réception",
   REQUEST_REFUSAL: "Réponse à une demande",
   QUOTE: "Devis",
+  QUOTE_REVISION: "Révision du devis",
   INVOICE: "Facture",
   RESERVATION_CONFIRMATION: "Confirmation de réservation",
   OTHER: "Autre message",
@@ -33,6 +34,8 @@ export function emailErrorMessage(error: unknown) {
     return "Un envoi est déjà en cours, ou vient de se terminer. Attendez quelques instants avant de réessayer.";
   if (code === "MAIL_RECIPIENT")
     return "L’adresse e-mail du destinataire est invalide.";
+  if (code === "MAIL_OUTDATED")
+    return "Ce message concerne une ancienne version. Envoyez le document actuel depuis le devis, la réservation ou la facture.";
   return "L’envoi n’a pas pu être confirmé. Consultez les paramètres puis réessayez. En cas de doute, vérifiez les copies reçues avant de renvoyer.";
 }
 

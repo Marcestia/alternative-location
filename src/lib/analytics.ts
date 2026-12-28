@@ -28,6 +28,8 @@ export type AnalyticsInvoice = {
   quoteId: string | null;
   reservationId: string | null;
   totalAmountCents: number;
+  requiresAdjustment?: boolean;
+  taxRateBps?: number;
   advanceAmountCents: number;
   advanceReceivedAt: Date | null;
   issueDate: Date;
@@ -248,7 +250,9 @@ export function buildOrders(snapshot: AnalyticsSnapshot): AnalyticsOrder[] {
     const invoices = bucket.invoices.filter((i) => i.status !== "CANCELLED");
     const invoice = invoices[0] ?? bucket.invoices[0];
     let amountCents: number | null = null;
-    if (invoices.length)
+    if (quote && invoices.some((i) => i.requiresAdjustment))
+      amountCents = quote.totalAmountCents + Math.round(quote.totalAmountCents * (invoices[0]?.taxRateBps || 0) / 10000);
+    else if (invoices.length)
       amountCents = invoices.reduce((sum, i) => sum + i.totalAmountCents, 0);
     else if (quote) amountCents = quote.totalAmountCents;
     else if (r?.items.length)

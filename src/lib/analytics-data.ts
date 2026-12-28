@@ -71,6 +71,8 @@ export const loadAnalyticsSnapshot = cache(
               totalAmountCents: true,
               advanceAmountCents: true,
               advanceReceivedAt: true,
+              requiresAdjustment: true,
+              taxRateBps: true,
               issueDate: true,
               paidAt: true,
               serviceDate: true,

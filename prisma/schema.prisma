@@ -200,6 +200,8 @@ model Reservation {
   confirmationSentAt DateTime?
   notes       String?
   clientId    String
+  quoteId     String? @unique
+  quote       Quote? @relation(fields: [quoteId], references: [id])
   client      Client            @relation(fields: [clientId], references: [id])
   items       ReservationItem[]
   invoices    Invoice[]
@@ -251,6 +253,8 @@ model Invoice {
   clientId    String
   reservationId String?
   quoteId     String?       @unique
+  quoteVersion Int         @default(1)
+  requiresAdjustment Boolean @default(false)
   client      Client        @relation(fields: [clientId], references: [id])
   reservation Reservation?  @relation(fields: [reservationId], references: [id])
   quote       Quote?        @relation(fields: [quoteId], references: [id])
@@ -416,6 +420,7 @@ model Quote {
   token            String      @unique
   status           QuoteStatus @default(DRAFT)
   holdStock        Boolean     @default(false)
+  currentVersion   Int         @default(1)
   startDate        DateTime
   endDate          DateTime
   eventDate        DateTime?
@@ -438,11 +443,38 @@ model Quote {
   client           Client      @relation(fields: [clientId], references: [id])
   contactRequest   ContactRequest @relation(fields: [contactRequestId], references: [id])
   invoice          Invoice?
+  reservation      Reservation?
+  revisions        QuoteRevision[]
   items            QuoteItem[]
   lines            QuoteLine[]
 
   @@index([status])
   @@index([clientId])
+}
+
+model QuoteRevision {
+  id            String      @id @default(cuid())
+  quoteId       String
+  version       Int
+  status        QuoteStatus @default(DRAFT)
+  token         String      @unique
+  number        String?
+  data          Json
+  pdfUrl        String?
+  editSeq       Int         @default(0)
+  publishedAt   DateTime?
+  signedAt      DateTime?
+  signedName    String?
+  cgAcceptedAt  DateTime?
+  cgAcceptedIp  String?
+  cgAcceptedUserAgent String?
+  cgAcceptedVersion String?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @default(now()) @updatedAt
+  quote         Quote       @relation(fields: [quoteId], references: [id], onDelete: Restrict)
+
+  @@unique([quoteId, version])
+  @@index([quoteId, status])
 }
 
 model QuoteLine {
